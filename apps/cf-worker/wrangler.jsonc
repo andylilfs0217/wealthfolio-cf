@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "wealthfolio-cf",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-21",
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  "assets": {
+    "directory": "../../dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    // Replace database_id after `wrangler d1 create wealthfolio`.
+    { "binding": "DB", "database_name": "wealthfolio", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "wealthfolio-backups" }],
+  // Set with `wrangler secret put` or .dev.vars: ACCESS_TEAM_DOMAIN, ACCESS_AUD.
+  "vars": {}
+}

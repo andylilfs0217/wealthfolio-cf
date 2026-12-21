@@ -1,0 +1,5 @@
+# Local only: skips Cloudflare Access JWT verification.
+AUTH_DISABLED=1
+# Production (wrangler secret put):
+# ACCESS_TEAM_DOMAIN=https://<team>.cloudflareaccess.com
+# ACCESS_AUD=<application audience tag>
