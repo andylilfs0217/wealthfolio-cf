@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { requireAccess } from "./auth";
 import type { Env } from "./env";
+import { reads } from "./routes/reads";
 import { compute, initSync } from "./engine/portfolio_engine_wasm.js";
 import engineModule from "./engine/portfolio_engine_wasm_bg.wasm";
 
@@ -29,7 +30,11 @@ api.post("/engine/compute", async (c) => {
   }
 });
 
-api.all("*", (c) => c.json({ error: `Not implemented in wealthfolio-cf: ${c.req.method} ${c.req.path}` }, 501));
+api.route("/", reads);
+
+api.all("*", (c) =>
+  c.json({ error: `Not implemented in wealthfolio-cf: ${c.req.method} ${c.req.path}` }, 501),
+);
 
 const app = new Hono<{ Bindings: Env }>();
 app.route("/api/v1", api);
