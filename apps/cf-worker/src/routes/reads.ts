@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../env";
-import { all, camel } from "../rows";
+import { roundDp } from "../decimal";
+import { all, camel, utc } from "../rows";
 
 // Table-backed reads. Shapes follow upstream serde; scripts/api-parity.mjs checks them against wealthfolio-server.
 export const reads = new Hono<{ Bindings: Env }>();
@@ -170,3 +171,64 @@ reads.get("/entity-images", async (c) =>
 reads.get("/addons/installed", (c) => c.json([]));
 reads.get("/institutions", (c) => c.json([]));
 reads.get("/utilities/database/encryption", (c) => c.json({ enabled: false, supported: false }));
+
+// One profile: Cloudflare Access signs the user in, so there is nothing to pick or unlock.
+const PROFILE_ID = "00000000-0000-4000-8000-000000000001";
+const PROFILE = { id: PROFILE_ID, name: "Personal", avatarId: "default", lockEnabled: false, isLegacy: true, hasConnectBinding: false };
+reads.post("/profiles/get_profile_state", (c) =>
+  c.json({ profiles: [PROFILE], pendingDeletions: [], session: { profileId: PROFILE_ID, scopeId: PROFILE_ID }, starting: false }),
+);
+
+// Releases reach this deployment by redeploying the Worker.
+reads.get("/app/check-update", (c) => c.json({ updateAvailable: false, latestVersion: "3.14.0" }));
+
+const settingValue = async (db: D1Database, key: string) =>
+  (await all<{ setting_value: string }>(db, "SELECT setting_value FROM app_settings WHERE setting_key = ?", key))[0]
+    ?.setting_value;
+
+// Mirrors SpendingSettingsService::read_settings.
+reads.get("/spending/settings", async (c) => {
+  const [enabled, accountIds, excluded] = await Promise.all(
+    ["spending.enabled", "spending.account_ids", "spending.excluded_category_ids"].map((k) => settingValue(c.env.DB, k)),
+  );
+  return c.json({
+    enabled: enabled === "true",
+    accountIds: parseOr(accountIds ?? "", [] as string[]),
+    excludedCategoryIds: parseOr(excluded ?? "", [] as string[]),
+  });
+});
+
+reads.get("/spending/rules", async (c) =>
+  c.json(
+    (
+      await all(c.env.DB, "SELECT * FROM spending_categorization_rules ORDER BY priority DESC, created_at ASC, id ASC")
+    ).map((r) => camel(r, { bool: ["is_global", "preset_modified"], naive: TS })),
+  ),
+);
+
+// Mirrors FxRepository::get_exchange_rates: FX assets by display code, each with its latest quote.
+reads.get("/exchange-rates/latest", async (c) => {
+  const [assets, quotes] = await Promise.all([
+    all<{ id: string; instrument_symbol: string | null; quote_ccy: string; updated_at: string; provider_config: string | null }>(
+      c.env.DB,
+      "SELECT id, instrument_symbol, quote_ccy, updated_at, provider_config FROM assets WHERE kind = 'FX' ORDER BY display_code ASC",
+    ),
+    all<{ asset_id: string; source: string; close: string; timestamp: string }>(
+      c.env.DB,
+      `SELECT q.asset_id, q.source, q.close, q.timestamp FROM quotes q
+       WHERE q.asset_id IN (SELECT id FROM assets WHERE kind = 'FX')
+         AND (q.asset_id, q.timestamp) IN (SELECT asset_id, MAX(timestamp) FROM quotes GROUP BY asset_id)
+       ORDER BY q.asset_id`,
+    ),
+  ]);
+  const latest = new Map(quotes.map((q) => [q.asset_id, q])); // last row per asset wins, as in the HashMap collect
+  return c.json(
+    assets.map((a) => {
+      const q = latest.get(a.id);
+      const base = { id: a.id, fromCurrency: a.instrument_symbol ?? "", toCurrency: a.quote_ccy };
+      if (q) return { ...base, rate: roundDp(q.close, 8), source: q.source, timestamp: utc(q.timestamp) };
+      const provider = parseOr<{ preferred_provider?: string }>(a.provider_config ?? "", {}).preferred_provider;
+      return { ...base, rate: "0", source: provider ?? "MANUAL", timestamp: utc(a.updated_at) };
+    }),
+  );
+});

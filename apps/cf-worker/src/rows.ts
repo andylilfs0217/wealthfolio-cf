@@ -52,3 +52,13 @@ export async function all<T = Row>(
       .all<T>()
   ).results;
 }
+
+/** RFC 3339 text -> chrono DateTime<Utc> serde form (`…Z`, fraction trimmed to 3/6/9 digits). */
+export function utc(v: string): string {
+  const m = /^(.+?T\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?(Z|[+-]\d\d:\d\d)$/.exec(v);
+  if (!m) return v;
+  const frac = (m[2] ?? "").replace(/0+$/, "");
+  const digits = frac.length === 0 ? 0 : frac.length <= 3 ? 3 : frac.length <= 6 ? 6 : 9;
+  const whole = m[3] === "Z" || m[3] === "+00:00" ? m[1] : new Date(`${m[1]}${m[3]}`).toISOString().slice(0, 19);
+  return `${whole}${digits ? "." + frac.padEnd(digits, "0") : ""}Z`;
+}

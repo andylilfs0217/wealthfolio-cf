@@ -11,6 +11,7 @@ if (!mode || !ref || !arg2 || !logPath) {
   process.exit(2);
 }
 
+const WRITES = ["/api/v1/portfolio/update"];
 const PASS_HEADERS = ["content-type", "x-wf-profile-scope"];
 
 if (mode === "record") {
@@ -49,7 +50,9 @@ if (mode === "record") {
     .split("\n")
     .filter(Boolean)
     .map((l) => JSON.parse(l))
-    .filter((e) => e.url.startsWith(prefix));
+    .filter((e) => e.url.startsWith(prefix))
+    // Replaying a write would change the reference data under every later comparison.
+    .filter((e) => !WRITES.some((w) => e.url.startsWith(w)));
   const sorted = (v) =>
     Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v;
   const call = async (base, e) => {
