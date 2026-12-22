@@ -67,7 +67,8 @@ fi
 # .dump writes data before indexes and triggers, so projection triggers don't fire on import.
 {
   echo "PRAGMA defer_foreign_keys = on;"
-  sqlite3 "$tmp/copy.db" .dump | grep -v -e '^BEGIN TRANSACTION;$' -e '^COMMIT;$' -e '^PRAGMA foreign_keys=OFF;$' \
+  # --escape off: sqlite3 >= 3.50 otherwise writes control chars as unistr(), which D1 refuses.
+  sqlite3 "$tmp/copy.db" ".mode list --escape off" ".dump --newlines --nosys" | grep -v -e '^BEGIN TRANSACTION;$' -e '^COMMIT;$' -e '^PRAGMA foreign_keys=OFF;$' \
     -e '^DELETE FROM sqlite_sequence;$' -e '^INSERT INTO sqlite_sequence '
   # Record 0001 as applied so later `wrangler d1 migrations apply` starts at 0002.
   echo 'CREATE TABLE IF NOT EXISTS "d1_migrations"(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);'
